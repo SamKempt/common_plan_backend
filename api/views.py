@@ -14,6 +14,7 @@ from engine.ingest.cms_client import FetchPlansParams, get_structured_plans
 from engine.pricing.defaults import DEFAULT_ALLOWED_AMOUNTS
 from engine.pricing.simulate import calculate_annual_cost
 from engine.pricing.explain import explain_annual
+from engine.benchmarking import apply_benchmarks
 
 
 CACHE_TTL_SECONDS = 900  # 15 minutes
@@ -167,6 +168,7 @@ class SimulateBatchView(APIView):
                 "medical_costs": r.get("medical_costs"),
                 "total_cost": r.get("total_cost"),
                 "explain": explain_annual(r),
+                "warnings": r.get("warnings", []),
             }
 
             if include_details:
@@ -174,6 +176,7 @@ class SimulateBatchView(APIView):
 
             results.append(row)
 
+        apply_benchmarks(results, plans)
         results.sort(
             key=lambda x: (x.get("total_cost") is None, x.get("total_cost", 0))
         )

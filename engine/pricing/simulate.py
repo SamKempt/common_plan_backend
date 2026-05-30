@@ -2,6 +2,11 @@ from typing import Any, Dict, Optional
 
 # V1 assumptions (module-level "policy")
 NOT_COVERED_COUNTS_TOWARD_MOOP = False
+SIMULATION_MOOP_FALLBACK = 999999.0
+MOOP_FALLBACK_WARNING = (
+    "MOOP unavailable; estimate uses an uncapped/high-cap fallback for "
+    "out-of-pocket exposure."
+)
 
 # A stable iteration order helps reproducibility / debugging.
 DEFAULT_SERVICE_ORDER = ["pcp", "specialist", "generic_rx", "urgent_care", "er"]
@@ -39,6 +44,20 @@ def _get_benefit_cell(
         "requires_deductible": True,
         "display": "Missing benefit",
     }
+
+
+def _simulation_moop(raw_moop: Any) -> (float, bool):
+    moop = _f(raw_moop, 0.0)
+    if moop <= 0:
+        return SIMULATION_MOOP_FALLBACK, True
+    return moop, False
+
+
+def _benefit_data_unavailable(cell: Dict[str, Any]) -> bool:
+    return (
+        cell.get("display") in {"Missing benefit", "Unknown"}
+        or not isinstance(cell.get("covered"), bool)
+    )
 
 
 def _is_covered(cell: Dict[str, Any]) -> bool:
@@ -99,7 +118,7 @@ def calculate_service_costs(
       }
     """
     deductible = _f(plan.get("deductible"), 0.0)
-    moop = _f(plan.get("moop"), 0.0)
+    moop, moop_used_fallback = _simulation_moop(plan.get("moop"))
 
     deductible_remaining = max(0.0, deductible)
     moop_remaining = max(0.0, moop)
@@ -136,9 +155,10 @@ def calculate_service_costs(
         cell = _coerce_cost_sharing(cell_raw)
 
         warnings = []
-        if cell_raw.get("display") == "Missing benefit":
+        if _benefit_data_unavailable(cell_raw):
             warnings.append(
-                f"Missing benefit for {service_key}/{tier}; treated as not covered."
+                f"Benefit data unavailable for {service_key}/{tier}; "
+                "estimate uses a conservative full-cost assumption."
             )
 
         # If not covered: member pays full allowed_total, but may or may not count toward MOOP (policy)
@@ -227,6 +247,12 @@ def calculate_service_costs(
             "display": cell["display"],
         }
 
+    all_warnings = [MOOP_FALLBACK_WARNING] if moop_used_fallback else []
+    for info in by_service.values():
+        for warning in info.get("warnings", []):
+            if warning not in all_warnings:
+                all_warnings.append(warning)
+
     return {
         "service_costs": service_costs,
         "by_service": by_service,
@@ -234,6 +260,8 @@ def calculate_service_costs(
         "deductible_remaining": deductible_remaining,
         "moop_applied": moop_applied_total,
         "moop_remaining": moop_remaining,
+        "moop_used_fallback": moop_used_fallback,
+        "warnings": all_warnings,
     }
 
 
@@ -271,10 +299,12 @@ def calculate_annual_cost(
         "total_cost": round(total_cost, 2),
         "service_costs": {k: round(v, 2) for k, v in svc["service_costs"].items()},
         "by_service": svc["by_service"],
+        "warnings": svc["warnings"],
         "accumulator": {
             "deductible_applied": round(svc["deductible_applied"], 2),
             "deductible_remaining": round(svc["deductible_remaining"], 2),
             "moop_applied": round(svc["moop_applied"], 2),
             "moop_remaining": round(svc["moop_remaining"], 2),
+            "moop_used_fallback": svc["moop_used_fallback"],
         },
     }

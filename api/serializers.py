@@ -1,6 +1,19 @@
 from rest_framework import serializers
 
 
+ALLOWED_SERVICE_KEYS = {"pcp", "specialist", "generic_rx", "urgent_care", "er"}
+
+
+def _validate_service_keys(value):
+    unknown = sorted(set(value) - ALLOWED_SERVICE_KEYS)
+    if unknown:
+        raise serializers.ValidationError(
+            f"Unknown service key(s): {', '.join(unknown)}. "
+            f"Allowed keys: {', '.join(sorted(ALLOWED_SERVICE_KEYS))}."
+        )
+    return value
+
+
 class PersonSerializer(serializers.Serializer):
     age = serializers.IntegerField(min_value=0)
     is_pregnant = serializers.BooleanField(required=False, default=False)
@@ -32,6 +45,7 @@ class SimulateBatchRequestSerializer(serializers.Serializer):
 
     usage = serializers.DictField(
         child=serializers.IntegerField(min_value=0),
+        validators=[_validate_service_keys],
         help_text="Annual utilization counts per service key (pcp, specialist, er, urgent_care, generic_rx, ...).",
     )
 
@@ -40,6 +54,7 @@ class SimulateBatchRequestSerializer(serializers.Serializer):
         required=False,
         allow_null=True,
         default=None,
+        validators=[_validate_service_keys],
         help_text="Optional overrides to allowed amounts per service key.",
     )
 

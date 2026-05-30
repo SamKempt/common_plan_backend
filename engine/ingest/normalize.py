@@ -267,7 +267,10 @@ def normalize_plans(
                 "premium_monthly_gross": premium_gross,
                 "premium_monthly_net": premium_net,
                 "deductible": deductible if deductible is not None else 0.0,
-                "moop": moop if moop is not None else 0.0,
+                "deductible_available": deductible is not None,
+                # Preserve unavailable MOOP data. The simulator applies a private
+                # high-cap fallback so missing limits never make covered care free.
+                "moop": moop,
                 "flags": {
                     "has_national_network": bool(
                         plan.get("has_national_network", False)
